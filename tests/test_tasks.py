@@ -122,6 +122,34 @@ def test_workspace_cleanup_removes_session_workspace_and_clears_artifacts():
     assert not workspace.exists()
 
 
+def test_download_emits_renderer_telemetry(monkeypatch):
+    events = []
+
+    async def fake_emit(event):
+        events.append(event)
+
+    monkeypatch.setattr("src.main._emit_renderer_telemetry", fake_emit)
+
+    with TestClient(app) as client:
+        resp = client.post(
+            "/tasks/download",
+            json={
+                "person_id": "person-telemetry",
+                "session_id": "session-telemetry",
+                "url": "https://example.com/file",
+                "filename": "file.txt",
+            },
+        )
+
+    assert resp.status_code == 200
+    assert len(events) == 2
+    assert events[0]["action"] == "download"
+    assert events[0]["status"] == "started"
+    assert events[1]["action"] == "download"
+    assert events[1]["status"] == "ok"
+    assert events[1]["file_ids"] == ["file.txt"]
+
+
 @pytest.mark.asyncio
 async def test_playwright_context_uses_sync_timeout_setters(monkeypatch, tmp_path):
     calls = {}

@@ -135,6 +135,16 @@ async def _ping(url: Optional[str]) -> bool:
         return False
 
 
+async def _emit_renderer_telemetry(event: Dict[str, object]) -> None:
+    if not EXPERIENCE_RENDERER_URL:
+        return
+    try:
+        async with httpx.AsyncClient(timeout=2.0) as client:
+            await client.post(f"{EXPERIENCE_RENDERER_URL.rstrip('/')}/telemetry/actuation", json=event)
+    except Exception:
+        return
+
+
 async def _require_auth(request: Request) -> None:
     if not VDI_REQUIRE_AUTH or not VDI_SERVICE_TOKEN:
         return
@@ -204,14 +214,44 @@ async def browse_task(
 ) -> TaskResult:
     _enforce_domain_policy(str(request.url))
     workspace = _ensure_workspace(VDI_WORKSPACE_PATH, request.person_id, request.session_id)
+    await _emit_renderer_telemetry(
+        {
+            "action": "browse",
+            "status": "started",
+            "person_id": request.person_id,
+            "session_id": request.session_id,
+            "url": str(request.url),
+        }
+    )
     try:
         result = await browser.browse(request, workspace)
         exit_ip = await vpn_ip(VPN_IP_ECHO_URL)
         await _audit(storage, request.person_id, "browse", request.url, result.status)
         result.exit_ip = exit_ip
+        await _emit_renderer_telemetry(
+            {
+                "action": "browse",
+                "status": result.status,
+                "person_id": request.person_id,
+                "session_id": request.session_id,
+                "url": str(request.url),
+            }
+        )
         if _should_clean_workspace():
             result.telemetry["workspace_cleaned"] = "true"
         return result
+    except Exception as exc:
+        await _emit_renderer_telemetry(
+            {
+                "action": "browse",
+                "status": "failed",
+                "person_id": request.person_id,
+                "session_id": request.session_id,
+                "url": str(request.url),
+                "error": str(exc),
+            }
+        )
+        raise
     finally:
         if _should_clean_workspace():
             _cleanup_workspace(workspace)
@@ -227,14 +267,44 @@ async def form_submit_task(
 ) -> TaskResult:
     _enforce_domain_policy(str(request.url))
     workspace = _ensure_workspace(VDI_WORKSPACE_PATH, request.person_id, request.session_id)
+    await _emit_renderer_telemetry(
+        {
+            "action": "form_submit",
+            "status": "started",
+            "person_id": request.person_id,
+            "session_id": request.session_id,
+            "url": str(request.url),
+        }
+    )
     try:
         result = await browser.submit_form(request, workspace)
         exit_ip = await vpn_ip(VPN_IP_ECHO_URL)
         await _audit(storage, request.person_id, "form_submit", request.url, result.status)
         result.exit_ip = exit_ip
+        await _emit_renderer_telemetry(
+            {
+                "action": "form_submit",
+                "status": result.status,
+                "person_id": request.person_id,
+                "session_id": request.session_id,
+                "url": str(request.url),
+            }
+        )
         if _should_clean_workspace():
             result.telemetry["workspace_cleaned"] = "true"
         return result
+    except Exception as exc:
+        await _emit_renderer_telemetry(
+            {
+                "action": "form_submit",
+                "status": "failed",
+                "person_id": request.person_id,
+                "session_id": request.session_id,
+                "url": str(request.url),
+                "error": str(exc),
+            }
+        )
+        raise
     finally:
         if _should_clean_workspace():
             _cleanup_workspace(workspace)
@@ -250,6 +320,15 @@ async def download_task(
 ) -> TaskResult:
     _enforce_domain_policy(str(request.url))
     workspace = _ensure_workspace(VDI_WORKSPACE_PATH, request.person_id, request.session_id)
+    await _emit_renderer_telemetry(
+        {
+            "action": "download",
+            "status": "started",
+            "person_id": request.person_id,
+            "session_id": request.session_id,
+            "url": str(request.url),
+        }
+    )
     try:
         result = await browser.download(request, workspace)
         stored_ids = []
@@ -269,10 +348,33 @@ async def download_task(
         exit_ip = await vpn_ip(VPN_IP_ECHO_URL)
         await _audit(storage, request.person_id, "download", request.url, result.status, stored_ids)
         result.exit_ip = exit_ip
+        await _emit_renderer_telemetry(
+            {
+                "action": "download",
+                "status": result.status,
+                "person_id": request.person_id,
+                "session_id": request.session_id,
+                "url": str(request.url),
+                "file_ids": stored_ids,
+                "download_mode": result.telemetry.get("download_mode"),
+            }
+        )
         if _should_clean_workspace():
             result.artifacts = []
             result.telemetry["workspace_cleaned"] = "true"
         return result
+    except Exception as exc:
+        await _emit_renderer_telemetry(
+            {
+                "action": "download",
+                "status": "failed",
+                "person_id": request.person_id,
+                "session_id": request.session_id,
+                "url": str(request.url),
+                "error": str(exc),
+            }
+        )
+        raise
     finally:
         if _should_clean_workspace():
             _cleanup_workspace(workspace)
